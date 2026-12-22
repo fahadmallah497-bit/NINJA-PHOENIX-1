@@ -1,14 +1,11 @@
-
-import customtkinter as ctk
 import tkinter as tk
 from tkinter import filedialog, messagebox
+from pathlib import Path
+from datetime import datetime
 import threading
 import queue
-import subprocess
-import platform
-from datetime import datetime
-from pathlib import Path
 
+import customtkinter as ctk
 import config
 
 from modules.adb import ADBManager
@@ -17,7 +14,6 @@ from modules.usb_diagnostics import USBDiagnostics
 from modules.mediatek import MediaTekDiagnostics
 from modules.firmware import FirmwareManager
 from modules.app_manager import AppManager
-from modules.security import SecurityDiagnostics
 from modules.recovery import RecoveryManager
 from modules.logs import LogManager
 from modules.backup import BackupManager
@@ -34,19 +30,14 @@ class NinjaPhoenix(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title(f"{config.APP_NAME} | Ultimate Servicing Suite")
-        self.geometry(
-            f"{config.WINDOW_WIDTH}x{config.WINDOW_HEIGHT}"
-        )
-        self.minsize(config.MIN_WIDTH, config.MIN_HEIGHT)
+        self.title("NINJA PHOENIX #1")
+        self.geometry("1200x800")
+        self.minsize(900, 600)
         self.configure(fg_color="#F1F5FA")
 
-        icon = config.get_app_icon()
-        if icon:
-            try:
-                self.iconbitmap(icon)
-            except tk.TclError:
-                pass
+        self.events = queue.Queue()
+        self.busy = False
+        self.closing = False
 
         self.adb = ADBManager()
         self.fastboot = FastbootManager()
@@ -54,9 +45,6 @@ class NinjaPhoenix(ctk.CTk):
         self.mtk = MediaTekDiagnostics()
         self.firmware = FirmwareManager()
         self.apps = AppManager(self.adb)
-        self.security = SecurityDiagnostics(
-            self.adb, self.fastboot
-        )
         self.recovery = RecoveryManager(
             self.adb, self.fastboot
         )
@@ -65,14 +53,21 @@ class NinjaPhoenix(ctk.CTk):
         self.scatter = ScatterAnalyzer()
         self.usb_monitor = USBMonitor()
 
-        self.events = queue.Queue()
-        self.busy = False
+        try:
+            icon = config.get_app_icon()
+            if icon:
+                self.iconbitmap(icon)
+        except Exception:
+            pass
 
         self._build_header()
         self._build_tabs()
-        self._build_status()
+        self._build_footer()
 
-        self.protocol("WM_DELETE_WINDOW", self.close_application)
+        self.protocol(
+            "WM_DELETE_WINDOW",
+            self.close_application
+        )
 
         self.log("NINJA PHOENIX #1 initialized.", "SUCCESS")
         self.log("Ready for device diagnostics.", "INFO")
@@ -80,13 +75,16 @@ class NinjaPhoenix(ctk.CTk):
         self.after(200, self.process_events)
         self.after(1500, self.refresh_status)
 
-    # ---------------- HEADER ----------------
+    # ------------------------------------------
+    # HEADER
+    # ------------------------------------------
 
     def _build_header(self):
+
         header = ctk.CTkFrame(
             self,
-            height=100,
-            corner_radius=14,
+            height=95,
+            corner_radius=12,
             fg_color="#102A46"
         )
         header.pack(fill="x", padx=15, pady=(15, 8))
@@ -97,27 +95,217 @@ class NinjaPhoenix(ctk.CTk):
             text="NINJA PHOENIX #1",
             font=("Segoe UI", 27, "bold"),
             text_color="#FFFFFF"
-        ).pack(anchor="w", padx=22, pady=(15, 0))
+        ).pack(anchor="w", padx=22, pady=(13, 0))
 
         ctk.CTkLabel(
             header,
-            text="ULTIMATE ANDROID DIAGNOSTICS & SERVICING SUITE",
+            text="ANDROID DIAGNOSTICS & SERVICING SUITE",
             font=("Segoe UI", 11, "bold"),
             text_color="#54C8FF"
         ).pack(anchor="w", padx=24)
 
-    # ---------------- TABS ----------------
+    # ------------------------------------------
+    # FOOTER
+    # ------------------------------------------
+
+    def _build_footer(self):
+
+        footer = ctk.CTkFrame(
+            self,
+            height=35,
+            fg_color="#102A46",
+            corner_radius=8
+        )
+        footer.pack(fill="x", padx=15, pady=(5, 12))
+
+        self.status_label = ctk.CTkLabel(
+            footer,
+            text="● READY",
+            text_color="#58E69B",
+            font=("Segoe UI", 11, "bold")
+        )
+        self.status_label.pack(side="left", padx=12, pady=6)
+
+        ctk.CTkLabel(
+            footer,
+            text="NINJA PHOENIX #1",
+            text_color="#FFFFFF"
+        ).pack(side="right", padx=12)
+
+    # ------------------------------------------
+    # UI HELPERS
+    # ------------------------------------------
+
+    def panel(self, parent, title):
+
+        frame = ctk.CTkFrame(
+            parent,
+            fg_color="#F4F7FB",
+            corner_radius=10
+        )
+        frame.pack(fill="x", padx=12, pady=8)
+
+        ctk.CTkLabel(
+            frame,
+            text=title,
+            font=("Segoe UI", 14, "bold"),
+            text_color="#173654"
+        ).pack(anchor="w", padx=12, pady=10)
+
+        return frame
+
+    def action_button(self, parent, label, command):
+
+        button = ctk.CTkButton(
+            parent,
+            text=label,
+            command=command,
+            height=35,
+            corner_radius=8,
+            font=("Segoe UI", 11, "bold")
+        )
+        button.pack(side="left", padx=5, pady=7)
+
+        return button
+
+    def output_box(self, parent, height=180):
+
+        box = ctk.CTkTextbox(
+            parent,
+            height=height,
+            fg_color="#071426",
+            text_color="#B9E6FF",
+            font=("Consolas", 11),
+            corner_radius=8,
+            wrap="word"
+        )
+        box.pack(fill="both", expand=True, padx=12, pady=8)
+        box.configure(state="disabled")
+
+        return box
+
+    def show_output(self, widget, content):
+
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("end", str(content))
+        widget.configure(state="disabled")
+
+    def log(self, message, level="INFO"):
+
+        message = str(message)
+
+        try:
+            self.logs.add(level, message)
+        except Exception:
+            pass
+
+        if not hasattr(self, "console"):
+            return
+
+        timestamp = datetime.now().strftime("%H:%M:%S")
+
+        self.console.configure(state="normal")
+        self.console.insert(
+            "end",
+            f"[{timestamp}] [{level}] {message}\n"
+        )
+        self.console.see("end")
+        self.console.configure(state="disabled")
+
+    def display_result(self, widget, result):
+
+        if isinstance(result, dict):
+            output = (
+                result.get("stdout", "")
+                or result.get("output", "")
+                or result.get("stderr", "")
+                or result.get("error", "")
+                or str(result)
+            )
+            success = result.get("success", False)
+        else:
+            output = str(result)
+            success = True
+
+        self.show_output(widget, output)
+
+        self.log(
+            output[:250],
+            "SUCCESS" if success else "WARNING"
+        )
+
+    # ------------------------------------------
+    # BACKGROUND TASKS
+    # ------------------------------------------
+
+    def background(self, function, callback):
+
+        if self.busy:
+            self.log("Another operation is running.", "WARNING")
+            return
+
+        self.busy = True
+        self.status_label.configure(text="● WORKING...")
+
+        def worker():
+
+            try:
+                result = function()
+                self.events.put(("result", callback, result))
+
+            except Exception as error:
+                self.events.put(("error", str(error)))
+
+            finally:
+                self.events.put(("finished", None, None))
+
+        threading.Thread(
+            target=worker,
+            daemon=True
+        ).start()
+
+    def process_events(self):
+
+        if self.closing:
+            return
+
+        try:
+            while True:
+
+                item = self.events.get_nowait()
+
+                if item[0] == "result":
+                    try:
+                        item[1](item[2])
+                    except Exception as error:
+                        self.log(str(error), "ERROR")
+
+                elif item[0] == "error":
+                    self.log(item[1], "ERROR")
+
+                elif item[0] == "finished":
+                    self.busy = False
+                    self.status_label.configure(text="● READY")
+
+                elif item[0] == "usb_event":
+                    self.log(item[1], "INFO")
+
+        except queue.Empty:
+            pass
+
+        self.after(200, self.process_events)
+
+    # ------------------------------------------
+    # TAB CREATION
+    # ------------------------------------------
 
     def _build_tabs(self):
+
         self.tabs = ctk.CTkTabview(
             self,
             corner_radius=12,
-            fg_color="#FFFFFF",
-            segmented_button_fg_color="#DCE8F5",
-            segmented_button_selected_color="#087FE5",
-            segmented_button_selected_hover_color="#0568BE",
-            segmented_button_unselected_color="#DCE8F5",
-            text_color="#102A46"
+            fg_color="#FFFFFF"
         )
         self.tabs.pack(
             fill="both",
@@ -141,120 +329,18 @@ class NinjaPhoenix(ctk.CTk):
 
         self._dashboard_tab()
         self._adb_tab()
-        self._mtk_tab()
+        self._mediatek_tab()
         self._spd_tab()
         self._firmware_tab()
         self._security_tab()
         self._logs_tab()
 
-    # ---------------- HELPERS ----------------
-
-    def panel(self, parent, title):
-        frame = ctk.CTkFrame(
-            parent,
-            fg_color="#F4F7FB",
-            corner_radius=12
-        )
-        frame.pack(fill="x", padx=12, pady=8)
-
-        ctk.CTkLabel(
-            frame,
-            text=title,
-            font=("Segoe UI", 15, "bold"),
-            text_color="#173654"
-        ).pack(anchor="w", padx=12, pady=10)
-
-        return frame
-
-    def action_button(self, parent, text, command):
-        button = ctk.CTkButton(
-            parent,
-            text=text,
-            command=command,
-            height=35,
-            corner_radius=8,
-            font=("Segoe UI", 11, "bold")
-        )
-        button.pack(side="left", padx=5, pady=7)
-        return button
-
-    def output_box(self, parent, height=160):
-        box = ctk.CTkTextbox(
-            parent,
-            height=height,
-            fg_color="#071426",
-            text_color="#B9E6FF",
-            font=("Consolas", 11),
-            corner_radius=8,
-            wrap="word"
-        )
-        box.pack(fill="both", expand=True, padx=12, pady=8)
-        return box
-
-    def show_output(self, widget, text):
-        widget.configure(state="normal")
-        widget.delete("1.0", "end")
-        widget.insert("end", str(text))
-        widget.configure(state="disabled")
-
-    def log(self, message, level="INFO"):
-        self.logs.add(level, message)
-        timestamp = datetime.now().strftime("%H:%M:%S")
-
-        self.console.configure(state="normal")
-        self.console.insert(
-            "end",
-            f"[{timestamp}] [{level}] {message}\n"
-        )
-        self.console.see("end")
-        self.console.configure(state="disabled")
-
-    def background(self, function, callback):
-        if self.busy:
-            self.log("Another operation is running.", "WARNING")
-            return
-
-        self.busy = True
-        self.status_label.configure(text="● Working...")
-
-        def worker():
-            try:
-                result = function()
-                self.events.put(("result", callback, result))
-            except Exception as error:
-                self.events.put(("error", str(error)))
-            finally:
-                self.events.put(("finished", None, None))
-
-        threading.Thread(
-            target=worker,
-            daemon=True
-        ).start()
-
-    def process_events(self):
-        try:
-            while True:
-                item = self.events.get_nowait()
-
-                if item[0] == "result":
-                    _, callback, result = item
-                    callback(result)
-
-                elif item[0] == "error":
-                    self.log(item[1], "ERROR")
-
-                elif item[0] == "finished":
-                    self.busy = False
-                    self.status_label.configure(text="● Ready")
-
-        except queue.Empty:
-            pass
-
-        self.after(200, self.process_events)
-
-    # ---------------- DASHBOARD ----------------
+    # ------------------------------------------
+    # DASHBOARD
+    # ------------------------------------------
 
     def _dashboard_tab(self):
+
         tab = self.tabs.tab("Dashboard")
 
         cards = ctk.CTkFrame(tab, fg_color="transparent")
@@ -262,18 +348,17 @@ class NinjaPhoenix(ctk.CTk):
 
         self.dashboard_values = {}
 
-        items = [
+        for title, key in [
             ("ADB", "adb"),
             ("FASTBOOT", "fastboot"),
             ("COM PORTS", "com"),
             ("PLATFORM TOOLS", "sdk")
-        ]
+        ]:
 
-        for title, key in items:
             card = ctk.CTkFrame(
                 cards,
                 fg_color="#EAF2FC",
-                corner_radius=12
+                corner_radius=10
             )
             card.pack(
                 side="left",
@@ -285,14 +370,14 @@ class NinjaPhoenix(ctk.CTk):
             ctk.CTkLabel(
                 card,
                 text=title,
-                font=("Segoe UI", 11, "bold"),
+                font=("Segoe UI", 10, "bold"),
                 text_color="#49627C"
             ).pack(pady=(12, 3))
 
             value = ctk.CTkLabel(
                 card,
                 text="Checking...",
-                font=("Segoe UI", 15, "bold"),
+                font=("Segoe UI", 14, "bold"),
                 text_color="#087FE5"
             )
             value.pack(pady=(0, 12))
@@ -301,38 +386,31 @@ class NinjaPhoenix(ctk.CTk):
 
         panel = self.panel(tab, "DEVICE DIAGNOSTICS")
 
-        self.action_button(
-            panel, "Scan ADB", self.scan_adb
-        )
-        self.action_button(
-            panel, "Scan Fastboot", self.scan_fastboot
-        )
-        self.action_button(
-            panel, "Scan USB", self.scan_usb
-        )
-        self.action_button(
-            panel, "Scan MediaTek", self.scan_mtk
-        )
+        self.action_button(panel, "Scan ADB", self.scan_adb)
+        self.action_button(panel, "Scan Fastboot", self.scan_fastboot)
+        self.action_button(panel, "Scan USB", self.scan_usb)
+        self.action_button(panel, "Scan MediaTek", self.scan_mtk)
 
         panel = self.panel(tab, "USB MONITOR")
 
         self.action_button(
-            panel, "Start Monitoring",
-            self.start_usb_monitor
+            panel, "Start Monitoring", self.start_usb_monitor
         )
         self.action_button(
-            panel, "Stop Monitoring",
-            self.stop_usb_monitor
+            panel, "Stop Monitoring", self.stop_usb_monitor
         )
 
         self.dashboard_output = self.output_box(tab, 170)
 
-    # ---------------- ADB / FASTBOOT ----------------
+    # ------------------------------------------
+    # ADB / FASTBOOT TAB
+    # ------------------------------------------
 
     def _adb_tab(self):
+
         tab = self.tabs.tab("ADB & Fastboot")
 
-        panel = self.panel(tab, "ADB DEVICE OPERATIONS")
+        panel = self.panel(tab, "ADB OPERATIONS")
 
         actions = [
             ("Check Devices", self.scan_adb),
@@ -341,7 +419,7 @@ class NinjaPhoenix(ctk.CTk):
             ("Reboot Normal", lambda: self.adb_reboot("normal")),
             ("Recovery", lambda: self.adb_reboot("recovery")),
             ("Bootloader", lambda: self.adb_reboot("bootloader")),
-            ("Install APK", self.install_apk),
+            ("Install APK", self.install_apk)
         ]
 
         for label, command in actions:
@@ -351,7 +429,7 @@ class NinjaPhoenix(ctk.CTk):
 
         actions = [
             ("Check Fastboot", self.scan_fastboot),
-            ("Fastboot Info", self.fastboot_information),
+            ("Fastboot Information", self.fastboot_information),
             ("Reboot System", self.fastboot_reboot),
             ("Reboot Bootloader", self.fastboot_bootloader)
         ]
@@ -362,48 +440,57 @@ class NinjaPhoenix(ctk.CTk):
         self.adb_output = self.output_box(tab, 250)
 
     def scan_adb(self):
+
         self.background(
             self.adb.devices,
             lambda result: self.display_result(
-                self.adb_output if hasattr(self, "adb_output")
-                else self.dashboard_output,
-                result
+                self.adb_output, result
             )
         )
 
-    def display_result(self, widget, result):
-        output = (
-            result.get("stdout", "")
-            or result.get("output", "")
-            or result.get("stderr", "")
-            or result.get("error", "")
-            or "No output."
-        )
-        self.show_output(widget, output)
-        self.log(output[:200], "SUCCESS" if result.get("success") else "WARNING")
-
     def device_information(self):
+
         def task():
+
             properties = [
-                "model", "brand", "manufacturer",
-                "android", "security_patch"
+                "model",
+                "brand",
+                "manufacturer",
+                "android",
+                "security_patch"
             ]
+
             return {
                 key: self.adb.device_property(key)
                 for key in properties
             }
 
         def done(result):
+
             lines = []
+
             for key, value in result.items():
-                lines.append(
-                    f"{key}: {value.get('stdout', '').strip() or value.get('stderr', 'Unavailable')}"
-                )
-            self.show_output(self.adb_output, "\n".join(lines))
+
+                if isinstance(value, dict):
+                    content = (
+                        value.get("stdout", "").strip()
+                        or value.get("stderr", "").strip()
+                        or "Unavailable"
+                    )
+                else:
+                    content = str(value)
+
+                lines.append(f"{key}: {content}")
+
+            self.show_output(
+                self.adb_output,
+                "\n".join(lines)
+            )
 
         self.background(task, done)
 
     def battery_information(self):
+
         self.background(
             self.adb.battery_info,
             lambda result: self.display_result(
@@ -412,9 +499,10 @@ class NinjaPhoenix(ctk.CTk):
         )
 
     def adb_reboot(self, mode):
+
         if not messagebox.askyesno(
             "Confirm Reboot",
-            f"Reboot connected Android device into {mode}?"
+            f"Reboot connected device into {mode}?"
         ):
             return
 
@@ -426,9 +514,11 @@ class NinjaPhoenix(ctk.CTk):
         )
 
     def install_apk(self):
+
         path = filedialog.askopenfilename(
             filetypes=[("Android APK", "*.apk")]
         )
+
         if not path:
             return
 
@@ -440,25 +530,25 @@ class NinjaPhoenix(ctk.CTk):
         )
 
     def scan_fastboot(self):
+
         self.background(
             self.fastboot.devices,
             lambda result: self.display_result(
-                self.adb_output if hasattr(self, "adb_output")
-                else self.dashboard_output,
-                result
+                self.adb_output, result
             )
         )
 
     def fastboot_information(self):
+
         self.background(
             self.fastboot.device_info,
             lambda result: self.show_output(
-                self.adb_output,
-                str(result)
+                self.adb_output, str(result)
             )
         )
 
     def fastboot_reboot(self):
+
         self.background(
             self.fastboot.reboot_system,
             lambda result: self.display_result(
@@ -467,30 +557,69 @@ class NinjaPhoenix(ctk.CTk):
         )
 
     def fastboot_bootloader(self):
+
         self.background(
             self.fastboot.reboot_bootloader,
             lambda result: self.display_result(
                 self.adb_output, result
             )
         )
+        
+    # ------------------------------------------
+    # USB DIAGNOSTICS
+    # ------------------------------------------
 
-    # ---------------- MEDIATEK ----------------
+    def scan_usb(self):
 
-    def _mtk_tab(self):
+        self.background(
+            self.usb.scan_windows_usb,
+            lambda result: self.show_output(
+                self.dashboard_output, str(result)
+            )
+        )
+
+    def start_usb_monitor(self):
+
+        def callback(event):
+            self.events.put(("usb_event", str(event)))
+
+        try:
+            self.usb_monitor.start(callback)
+            self.log("USB monitoring started.", "SUCCESS")
+        except Exception as error:
+            self.log(str(error), "ERROR")
+
+    def stop_usb_monitor(self):
+
+        try:
+            self.usb_monitor.stop()
+            self.log("USB monitoring stopped.", "INFO")
+        except Exception as error:
+            self.log(str(error), "ERROR")
+
+    # ------------------------------------------
+    # MEDIATEK
+    # ------------------------------------------
+
+    def _mediatek_tab(self):
+
         tab = self.tabs.tab("MediaTek")
 
         panel = self.panel(tab, "MEDIATEK DIAGNOSTICS")
 
         self.action_button(
-            panel, "Scan COM Ports", self.scan_mtk
+            panel, "Scan MediaTek", self.scan_mtk
         )
         self.action_button(
-            panel, "MTK Device Report", self.mtk_report
+            panel, "Device Report", self.mtk_report
         )
 
         ctk.CTkLabel(
             tab,
-            text="Detection only: BROM/Preloader access requires compatible authorized local tools and drivers.",
+            text=(
+                "Detection does not confirm BROM or Preloader access. "
+                "Compatible drivers and authorized tools are required."
+            ),
             text_color="#A35B00",
             wraplength=900
         ).pack(pady=8)
@@ -498,29 +627,34 @@ class NinjaPhoenix(ctk.CTk):
         self.mtk_output = self.output_box(tab, 260)
 
     def scan_mtk(self):
+
         self.background(
             self.mtk.get_mediatek_devices,
             lambda result: self.show_output(
-                self.mtk_output if hasattr(self, "mtk_output")
-                else self.dashboard_output,
-                str(result)
+                self.mtk_output, str(result)
             )
         )
 
     def mtk_report(self):
+
         self.background(
             self.mtk.get_device_report,
             lambda result: self.show_output(
-                self.mtk_output, result
+                self.mtk_output, str(result)
             )
         )
 
-    # ---------------- SPD ----------------
+    # ------------------------------------------
+    # SPD / UNISOC
+    # ------------------------------------------
 
     def _spd_tab(self):
+
         tab = self.tabs.tab("SPD Diagnostics")
 
-        panel = self.panel(tab, "SPREADTRUM / UNISOC")
+        panel = self.panel(
+            tab, "SPREADTRUM / UNISOC DIAGNOSTICS"
+        )
 
         self.action_button(
             panel, "Scan Serial Ports", self.spd_scan
@@ -532,12 +666,15 @@ class NinjaPhoenix(ctk.CTk):
         self.spd_output = self.output_box(tab, 270)
 
     def spd_scan(self):
+
         def task():
-            devices = self.usb.scan_com_ports()
+
+            ports = self.usb.scan_com_ports()
+
             return {
-                "devices": devices,
+                "ports": ports,
                 "note": (
-                    "COM port detection does not confirm "
+                    "COM detection does not confirm "
                     "Spreadtrum download mode."
                 )
             }
@@ -549,9 +686,12 @@ class NinjaPhoenix(ctk.CTk):
             )
         )
 
-    # ---------------- FIRMWARE / BACKUP ----------------
+    # ------------------------------------------
+    # FIRMWARE AND BACKUP
+    # ------------------------------------------
 
     def _firmware_tab(self):
+
         tab = self.tabs.tab("Firmware & Backup")
 
         panel = self.panel(tab, "FIRMWARE INSPECTION")
@@ -572,12 +712,14 @@ class NinjaPhoenix(ctk.CTk):
         self.firmware_output = self.output_box(tab, 270)
 
     def inspect_firmware(self):
+
         path = filedialog.askopenfilename(
             filetypes=[
                 ("Firmware files", "*.zip *.bin *.img *.mbn *.pac *.txt"),
                 ("All files", "*.*")
             ]
         )
+
         if not path:
             return
 
@@ -589,9 +731,11 @@ class NinjaPhoenix(ctk.CTk):
         )
 
     def analyze_scatter(self):
+
         path = filedialog.askopenfilename(
-            filetypes=[("Scatter TXT", "*.txt")]
+            filetypes=[("Scatter files", "*.txt")]
         )
+
         if not path:
             return
 
@@ -603,7 +747,9 @@ class NinjaPhoenix(ctk.CTk):
         )
 
     def export_backup(self):
+
         folder = filedialog.askdirectory()
+
         if not folder:
             return
 
@@ -615,7 +761,9 @@ class NinjaPhoenix(ctk.CTk):
         )
 
     def export_android_logs(self):
+
         folder = filedialog.askdirectory()
+
         if not folder:
             return
 
@@ -626,9 +774,12 @@ class NinjaPhoenix(ctk.CTk):
             )
         )
 
-    # ---------------- SECURITY ----------------
+    # ------------------------------------------
+    # APPS AND SECURITY
+    # ------------------------------------------
 
     def _security_tab(self):
+
         tab = self.tabs.tab("Apps & Security")
 
         panel = self.panel(tab, "APPLICATION MANAGER")
@@ -652,9 +803,10 @@ class NinjaPhoenix(ctk.CTk):
             panel, "Recovery Checklist", self.recovery_check
         )
 
-        self.security_output = self.output_box(tab, 240)
+        self.security_output = self.output_box(tab, 250)
 
     def list_apps(self):
+
         self.background(
             self.apps.list_installed_apps,
             lambda result: self.display_result(
@@ -663,6 +815,7 @@ class NinjaPhoenix(ctk.CTk):
         )
 
     def list_third_party(self):
+
         self.background(
             lambda: self.apps.list_installed_apps(True),
             lambda result: self.display_result(
@@ -671,40 +824,65 @@ class NinjaPhoenix(ctk.CTk):
         )
 
     def search_apps(self):
+
         dialog = ctk.CTkInputDialog(
             text="Enter package keyword:",
             title="Package Search"
         )
+
         keyword = dialog.get_input()
 
-        if keyword:
-            self.background(
-                lambda: self.apps.search_package(keyword),
-                lambda result: self.display_result(
-                    self.security_output, result
-                )
+        if not keyword:
+            return
+
+        self.background(
+            lambda: self.apps.search_package(keyword),
+            lambda result: self.display_result(
+                self.security_output, result
             )
+        )
 
     def security_report(self):
+
+        def task():
+
+            adb_result = self.adb.devices()
+            fastboot_result = self.fastboot.devices()
+
+            return (
+                "SECURITY DIAGNOSTIC REPORT\n"
+                "==========================\n\n"
+                f"ADB STATUS:\n{adb_result}\n\n"
+                f"FASTBOOT STATUS:\n{fastboot_result}\n\n"
+                "This report does not extract passwords, "
+                "PINs or patterns, or bypass device security."
+            )
+
         self.background(
-            self.security.create_report,
+            task,
+            lambda result: self.show_output(
+                self.security_output, result
+            )
+        )
+
+    def recovery_check(self):
+
+        self.background(
+            self.recovery.recovery_checklist,
             lambda result: self.show_output(
                 self.security_output, str(result)
             )
         )
 
-    def recovery_check(self):
-        self.show_output(
-            self.security_output,
-            str(self.recovery.recovery_checklist())
-        )
-
-    # ---------------- LOGS ----------------
+    # ------------------------------------------
+    # LOGS AND SDK
+    # ------------------------------------------
 
     def _logs_tab(self):
+
         tab = self.tabs.tab("Logs & SDK")
 
-        panel = self.panel(tab, "PLATFORM TOOLS STATUS")
+        panel = self.panel(tab, "PLATFORM TOOLS")
 
         self.action_button(
             panel, "Verify SDK", self.verify_sdk
@@ -712,10 +890,153 @@ class NinjaPhoenix(ctk.CTk):
         self.action_button(
             panel, "Check Drivers", self.scan_usb
         )
-                self.action_button(
-            panel, "Verify SDK", self.verify_sdk
+
+        panel = self.panel(tab, "APPLICATION LOGS")
+
+        self.action_button(
+            panel, "Save Logs", self.save_logs
         )
         self.action_button(
-            panel, "Check Drivers", self.scan_usb
+            panel, "Clear Logs", self.clear_logs
         )
-  
+
+        self.console = self.output_box(tab, 300)
+
+    def verify_sdk(self):
+
+        try:
+
+            folder = Path(
+                config.get_platform_tools_directory()
+            )
+
+            adb_file = folder / "adb.exe"
+            fastboot_file = folder / "fastboot.exe"
+
+            report = (
+                "PLATFORM TOOLS CHECK\n"
+                "====================\n\n"
+                f"Directory: {folder}\n\n"
+                f"ADB: {'AVAILABLE' if adb_file.exists() else 'MISSING'}\n"
+                f"FASTBOOT: {'AVAILABLE' if fastboot_file.exists() else 'MISSING'}"
+            )
+
+            self.show_output(self.console, report)
+            self.log("SDK verification completed.", "SUCCESS")
+
+        except Exception as error:
+            self.log(f"SDK check failed: {error}", "ERROR")
+
+    def save_logs(self):
+
+        path = filedialog.asksaveasfilename(
+            defaultextension=".txt",
+            initialfile="NINJA-PHOENIX-Logs.txt",
+            filetypes=[("Text files", "*.txt")]
+        )
+
+        if not path:
+            return
+
+        try:
+
+            content = self.console.get("1.0", "end")
+
+            Path(path).write_text(
+                content,
+                encoding="utf-8"
+            )
+
+            self.log("Logs saved successfully.", "SUCCESS")
+
+        except Exception as error:
+
+            messagebox.showerror(
+                "Save Error", str(error)
+            )
+
+    def clear_logs(self):
+
+        self.console.configure(state="normal")
+        self.console.delete("1.0", "end")
+        self.console.configure(state="disabled")
+
+        self.logs.clear()
+
+    # ------------------------------------------
+    # DASHBOARD STATUS
+    # ------------------------------------------
+
+    def refresh_status(self):
+
+        if self.closing:
+            return
+
+        try:
+
+            folder = Path(
+                config.get_platform_tools_directory()
+            )
+
+            available = (
+                (folder / "adb.exe").exists()
+                and (folder / "fastboot.exe").exists()
+            )
+
+            self.dashboard_values["sdk"].configure(
+                text="Available" if available else "Missing"
+            )
+
+        except Exception:
+
+            self.dashboard_values["sdk"].configure(
+                text="Unknown"
+            )
+
+        try:
+
+            ports = self.usb.scan_com_ports()
+
+            self.dashboard_values["com"].configure(
+                text=str(len(ports))
+            )
+
+        except Exception:
+
+            self.dashboard_values["com"].configure(
+                text="Unknown"
+            )
+
+        self.after(10000, self.refresh_status)
+
+    # ------------------------------------------
+    # APPLICATION EXIT
+    # ------------------------------------------
+
+    def close_application(self):
+
+        if not messagebox.askyesno(
+            "Exit",
+            "Close NINJA PHOENIX #1?"
+        ):
+            return
+
+        self.closing = True
+
+        try:
+            self.usb_monitor.stop()
+        except Exception:
+            pass
+
+        self.destroy()
+
+
+# ==============================================
+# MAIN ENTRY POINT
+# ==============================================
+
+if __name__ == "__main__":
+
+    application = NinjaPhoenix()
+    application.mainloop()
+    
