@@ -712,5 +712,10 @@ class NinjaPhoenix(ctk.CTk):
         self.action_button(
             panel, "Check Drivers", self.scan_usb
         )
+                self.action_button(
+            panel, "Verify SDK", self.verify_sdk
+        )
         self.action_button(
+            panel, "Check Drivers", self.scan_usb
+        )
   
